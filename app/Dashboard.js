@@ -3,55 +3,44 @@
 
 import { useState, useMemo } from 'react';
 import { suggestedPairings, suggestedAddOns } from '../lib/suggest';
+import { TopBar, Ribbon } from './components/Chrome';
+import Home from './components/Home';
 
-// Category -> brand accent color, drawn from the CAL palette.
 const CAT_COLOR = {
-  'A La Carte': 'var(--indigo)',
-  'Add Ons': 'var(--orchid)',
-  'Cold': 'var(--teal)',
-  'Cold Beverage': 'var(--teal)',
-  'Cold Food': 'var(--teal-ink)',
-  'Frozen': 'var(--indigo)',
-  'Goodies': 'var(--gold)',
-  'Hot': 'var(--coral)',
-  'Hot Beverage': 'var(--coral)',
-  'Hot Food': 'var(--coral)',
-  'Modifier': 'var(--charcoal)',
+  'A La Carte': 'var(--indigo)', 'Add Ons': 'var(--orchid)', 'Cold': 'var(--teal)',
+  'Cold Beverage': 'var(--teal)', 'Cold Food': 'var(--teal-ink)', 'Frozen': 'var(--indigo)',
+  'Goodies': 'var(--gold)', 'Hot': 'var(--coral)', 'Hot Beverage': 'var(--coral)',
+  'Hot Food': 'var(--coral)', 'Modifier': 'var(--charcoal)',
 };
 const catColor = (c) => CAT_COLOR[c] || 'var(--indigo)';
 
-function Ribbon() {
-  return (
-    <div className="ribbon" aria-hidden="true">
-      <span className="c1" /><span className="c2" /><span className="c3" />
-      <span className="c4" /><span className="c5" /><span className="c6" /><span className="c7" />
-    </div>
-  );
-}
-
 export default function Dashboard({ services, mode }) {
-  const [selected, setSelected] = useState(null); // service id in detail view
+  const [view, setView] = useState('home');       // 'home' | 'explore'
+  const [selected, setSelected] = useState(null);  // service id -> detail overlay
+  const [drawer, setDrawer] = useState(false);
+
   const [cats, setCats] = useState(new Set());
   const [attrs, setAttrs] = useState(new Set());
   const [regions, setRegions] = useState(new Set());
   const [staff, setStaff] = useState(new Set());
   const [intens, setIntens] = useState(new Set());
   const [q, setQ] = useState('');
-  const [basket, setBasket] = useState([]); // array of service ids
-  const [drawer, setDrawer] = useState(false);
+  const [basket, setBasket] = useState([]);
 
-  const active = services.filter((s) => s.status === 'Active');
+  const active = useMemo(() => services.filter((s) => s.status === 'Active'), [services]);
 
-  // facet option lists with live counts
+  const filters = { cats, attrs, regions, staff, intens, q };
+
   const facetCounts = useMemo(() => {
-    const count = (key, val) => active.filter((s) => matches(s, { cats, attrs, regions, staff, intens, q }, key)).filter((s) => {
-      if (key === 'cats') return s.category === val;
-      if (key === 'attrs') return (s.attrs || []).includes(val);
-      if (key === 'regions') return s.regional === val;
-      if (key === 'staff') return s.staff === val;
-      if (key === 'intens') return s.intensity === val;
-      return false;
-    }).length;
+    const count = (key, val) =>
+      active.filter((s) => matches(s, filters, key)).filter((s) => {
+        if (key === 'cats') return s.category === val;
+        if (key === 'attrs') return (s.attrs || []).includes(val);
+        if (key === 'regions') return s.regional === val;
+        if (key === 'staff') return s.staff === val;
+        if (key === 'intens') return s.intensity === val;
+        return false;
+      }).length;
     const uniq = (fn) => Array.from(new Set(active.flatMap(fn).filter(Boolean))).sort();
     return {
       cats: uniq((s) => [s.category]).map((v) => [v, count('cats', v)]),
@@ -64,7 +53,8 @@ export default function Dashboard({ services, mode }) {
   }, [active, cats, attrs, regions, staff, intens, q]);
 
   const filtered = useMemo(
-    () => active.filter((s) => matches(s, { cats, attrs, regions, staff, intens, q })),
+    () => active.filter((s) => matches(s, filters)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [active, cats, attrs, regions, staff, intens, q]
   );
 
@@ -79,80 +69,82 @@ export default function Dashboard({ services, mode }) {
   const inBasket = (id) => basket.includes(id);
   const toggleBasket = (id) => setBasket((b) => (b.includes(id) ? b.filter((x) => x !== id) : [...b, id]));
 
+  const goHome = () => { setSelected(null); setView('home'); };
+  const goExplore = () => { setSelected(null); setView('explore'); };
+  const openService = (id) => { setSelected(id); setView('explore'); };
+
   const current = selected ? services.find((s) => s.id === selected) : null;
 
   return (
     <>
-      <div className="topbar">
-        <div className="logo-box">Crêpes<br />à Latte<small>Experiential Hospitality</small></div>
-        <div className="divider" />
-        <div className="title">Services Explorer</div>
-        <span className={`mode-pill ${mode === 'live' ? 'live' : ''}`}>
-          {mode === 'live' ? 'Live · Smartsheet' : 'Snapshot'}
-        </span>
-      </div>
+      <TopBar
+        mode={mode}
+        view={drawer ? 'build' : view}
+        basketCount={basket.length}
+        onHome={goHome}
+        onExplore={goExplore}
+        onBuild={() => setDrawer(true)}
+      />
 
-      <div className="shell">
-        <aside className="rail">
-          <Facet label="Category" opts={facetCounts.cats} on={cats} onToggle={(v) => toggle(setCats, cats, v)} />
-          <Facet label="Strategic Attribute" opts={facetCounts.attrs} on={attrs} onToggle={(v) => toggle(setAttrs, attrs, v)} />
-          <Facet label="Region" opts={facetCounts.regions} on={regions} onToggle={(v) => toggle(setRegions, regions, v)} />
-          <Facet label="Staffing" opts={facetCounts.staff} on={staff} onToggle={(v) => toggle(setStaff, staff, v)} />
-          <Facet label="Resource Intensity" opts={facetCounts.intens} on={intens} onToggle={(v) => toggle(setIntens, intens, v)} note="Inferred from staffing, pre-supply tier, and crate footprint. Not a CAL price." />
-          {anyFilter ? <button className="reset" onClick={resetAll}>Clear all filters</button> : null}
-        </aside>
+      {view === 'home' ? (
+        <div className="page">
+          <Home
+            services={services}
+            basketCount={basket.length}
+            onExplore={goExplore}
+            onExploreWith={() => goExplore()}
+            onBuild={() => setDrawer(true)}
+            onOpen={openService}
+          />
+        </div>
+      ) : (
+        <div className="shell">
+          <aside className="rail">
+            <div className="rail-note">Pick any combination. Choices within a group widen your results — nothing drops to zero.</div>
+            <Facet label="Category" opts={facetCounts.cats} on={cats} onToggle={(v) => toggle(setCats, cats, v)} />
+            <Facet label="Strategic Attribute" opts={facetCounts.attrs} on={attrs} onToggle={(v) => toggle(setAttrs, attrs, v)} />
+            <Facet label="Region" opts={facetCounts.regions} on={regions} onToggle={(v) => toggle(setRegions, regions, v)} />
+            <Facet label="Staffing" opts={facetCounts.staff} on={staff} onToggle={(v) => toggle(setStaff, staff, v)} />
+            <Facet label="Inferred Complexity" opts={facetCounts.intens} on={intens} onToggle={(v) => toggle(setIntens, intens, v)} note="Inferred from staffing, pre-supply tier, and crate footprint. Not a CAL price." />
+            {anyFilter ? <button className="reset" onClick={resetAll}>Clear all filters</button> : null}
+          </aside>
 
-        <main className="main">
-          {current ? (
-            <Detail
-              s={current}
-              all={active}
-              onBack={() => setSelected(null)}
-              onOpen={(id) => setSelected(id)}
-              inBasket={inBasket}
-              toggleBasket={toggleBasket}
-            />
-          ) : (
-            <>
-              <div className="resbar">
-                <span className="count">{filtered.length}</span>
-                <span className="lbl">{filtered.length === 1 ? 'service' : 'services'}{anyFilter ? ' match your filters' : ' in the catalogue'}</span>
-                <input className="search" placeholder="Search services…" value={q} onChange={(e) => setQ(e.target.value)} />
-              </div>
-              <div className="grid">
-                {filtered.map((s) => (
-                  <button key={s.id} className="card" onClick={() => setSelected(s.id)}>
-                    <div className="accentbar" style={{ background: catColor(s.category) }} />
-                    <div className="pad">
-                      <div className="cat">{s.category}{s.subcategory ? ` · ${s.subcategory}` : ''}</div>
-                      <div className="nm">{s.name}</div>
-                      <div className="row">
-                        {s.staff ? <span className="tag">{s.staff}</span> : null}
-                        {s.intensity ? <span className={`intensity ${s.intensity}`}>{s.intensity}</span> : null}
-                        {s.flavors.length > 1 ? <span className="tag flav">{s.flavors.length} flavors</span> : null}
-                        {s.regional ? <span className="tag">{s.regional}</span> : null}
+          <main className="main">
+            {current ? (
+              <Detail s={current} all={active} onBack={() => setSelected(null)} onOpen={openService} inBasket={inBasket} toggleBasket={toggleBasket} />
+            ) : (
+              <>
+                <div className="resbar">
+                  <span className="count">{filtered.length}</span>
+                  <span className="lbl">{filtered.length === 1 ? 'service' : 'services'}{anyFilter ? ' match your filters' : ' in the catalogue'}</span>
+                  <input className="search" placeholder="Search services…" value={q} onChange={(e) => setQ(e.target.value)} />
+                </div>
+                <div className="grid">
+                  {filtered.map((s) => (
+                    <button key={s.id} className="card" onClick={() => setSelected(s.id)}>
+                      <div className="accentbar" style={{ background: catColor(s.category) }} />
+                      <div className="pad">
+                        <div className="cat">{s.category}{s.subcategory ? ` · ${s.subcategory}` : ''}</div>
+                        <div className="nm">{s.name}</div>
+                        <div className="row">
+                          {s.staff ? <span className="tag">{s.staff}</span> : null}
+                          {s.intensity ? <span className={`intensity ${s.intensity}`}>{s.intensity}</span> : null}
+                          {s.flavors.length > 1 ? <span className="tag flav">{s.flavors.length} flavors</span> : null}
+                          {s.regional ? <span className="tag">{s.regional}</span> : null}
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </main>
-      </div>
-
-      <button className="basket-toggle" onClick={() => setDrawer(true)}>
-        Build Suggestions <span className="badge">{basket.length}</span>
-      </button>
+                    </button>
+                  ))}
+                  {filtered.length === 0 ? <div className="empty">No services match this combination. Try removing a filter.</div> : null}
+                </div>
+              </>
+            )}
+          </main>
+        </div>
+      )}
 
       {drawer ? (
-        <BasketDrawer
-          services={services}
-          basket={basket}
-          onClose={() => setDrawer(false)}
-          onRemove={(id) => setBasket((b) => b.filter((x) => x !== id))}
-          onClear={() => setBasket([])}
-        />
+        <BasketDrawer services={services} basket={basket} onClose={() => setDrawer(false)} onRemove={(id) => setBasket((b) => b.filter((x) => x !== id))} onClear={() => setBasket([])} onOpen={(id) => { setDrawer(false); openService(id); }} />
       ) : null}
 
       <div className="footer-ribbon-wrap"><Ribbon /></div>
@@ -160,9 +152,10 @@ export default function Dashboard({ services, mode }) {
   );
 }
 
+// OR within a facet, AND across facets. skipKey lets a facet ignore its own selection for counts.
 function matches(s, f, skipKey) {
   if (skipKey !== 'cats' && f.cats.size && !f.cats.has(s.category)) return false;
-  if (skipKey !== 'attrs' && f.attrs.size && ![...f.attrs].every((a) => (s.attrs || []).includes(a))) return false;
+  if (skipKey !== 'attrs' && f.attrs.size && ![...f.attrs].some((a) => (s.attrs || []).includes(a))) return false;
   if (skipKey !== 'regions' && f.regions.size && !f.regions.has(s.regional)) return false;
   if (skipKey !== 'staff' && f.staff.size && !f.staff.has(s.staff)) return false;
   if (skipKey !== 'intens' && f.intens.size && !f.intens.has(s.intensity)) return false;
@@ -180,7 +173,7 @@ function Facet({ label, opts, on, onToggle, note }) {
       <span className="eyebrow">{label}</span>
       <div>
         {opts.map(([val, n]) => (
-          <button key={val} className={`chip ${on.has(val) ? 'on' : ''}`} onClick={() => onToggle(val)} disabled={n === 0 && !on.has(val)}>
+          <button key={val} className={`chip ${on.has(val) ? 'on' : ''}`} onClick={() => onToggle(val)}>
             {val} <span className="n">{n}</span>
           </button>
         ))}
@@ -197,7 +190,7 @@ function Detail({ s, all, onBack, onOpen, inBasket, toggleBasket }) {
 
   return (
     <div className="detail">
-      <button className="back" onClick={onBack}>← All services</button>
+      <button className="back" onClick={onBack}>← Back to results</button>
       <span className="eyebrow">{s.category}{s.subcategory ? ` · ${s.subcategory}` : ''}</span>
       <hr className="rule-teal" />
       <h2 className="disp-lg">{s.name}</h2>
@@ -283,12 +276,11 @@ function Detail({ s, all, onBack, onOpen, inBasket, toggleBasket }) {
   );
 }
 
-function BasketDrawer({ services, basket, onClose, onRemove, onClear }) {
+function BasketDrawer({ services, basket, onClose, onRemove, onClear, onOpen }) {
   const items = basket.map((id) => services.find((s) => s.id === id)).filter(Boolean);
   const exportText = () => {
     const lines = items.map((s) => `• ${s.name}${s.category ? ` (${s.category})` : ''}${s.psmLink ? ` — PSM: ${s.psmLink}` : ''}`);
-    const text = `CAL Suggested Services\n\n${lines.join('\n')}`;
-    navigator.clipboard?.writeText(text);
+    navigator.clipboard?.writeText(`CAL Suggested Services\n\n${lines.join('\n')}`);
   };
   return (
     <>
@@ -304,10 +296,10 @@ function BasketDrawer({ services, basket, onClose, onRemove, onClear }) {
           ) : (
             items.map((s) => (
               <div key={s.id} className="basket-item">
-                <div>
+                <button className="basket-open" onClick={() => onOpen(s.id)}>
                   <div className="nm">{s.name}</div>
                   <div className="cat">{s.category}</div>
-                </div>
+                </button>
                 <button className="rm" onClick={() => onRemove(s.id)} aria-label={`Remove ${s.name}`}>×</button>
               </div>
             ))
